@@ -364,6 +364,7 @@ export async function registerUser(
 					email: data.email,
 					password: data.password,
 					type: "customer",
+					auth_type: 7,
 				},
 			}),
 		},
@@ -413,7 +414,7 @@ export async function signInUser(data: SignInData): Promise<SignInResponse> {
 				user: {
 					uuid: crypto.randomUUID(),
 					email: data.email,
-
+					auth_type: 7,
 					type: "customer",
 				},
 			}),
