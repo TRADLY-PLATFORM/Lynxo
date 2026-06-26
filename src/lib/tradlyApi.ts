@@ -8,6 +8,9 @@ const BASE_URL =
 const PK = import.meta.env.VITE_TRADLY_PUBLISHABLE_KEY ?? "";
 const CURRENCY = import.meta.env.VITE_TRADLY_CURRENCY ?? "";
 const LYNXO_API_BASE_URL = import.meta.env.VITE_LYNXO_API_BASE_URL ?? "";
+const TENANT_DOMAIN = import.meta.env.VITE_TRADLY_TENANT_DOMAIN ?? "";
+const REDIRECT_URI =
+	import.meta.env.VITE_REDIRECT_URI ?? window.location.origin;
 
 export function isTradlyConfigured(): boolean {
 	return !!PK && !PK.includes("your_key_here");
@@ -675,6 +678,30 @@ export async function checkoutTradlyCart(
 		);
 	});
 	return res;
+}
+
+/**
+ * Build the external payment redirect URL for web-channel payment methods
+ * @param orderReference - The order reference from checkout response
+ * @param authKey - The user's auth key (token)
+ * @returns The full URL to redirect to for external payment
+ */
+export function buildPaymentRedirectUrl(
+	orderReference: string,
+	authKey: string,
+): string {
+	// Build the marketplace URL
+	const baseUrl = `https://beauty.tradly.co/external_checkout`;
+
+	// Build query parameters
+	const params = new URLSearchParams({
+		domain: TENANT_DOMAIN,
+		redirect_uri: REDIRECT_URI,
+		token: authKey,
+		order_reference: orderReference,
+	});
+
+	return `${baseUrl}?${params.toString()}`;
 }
 
 // ─── Orders ───────────────────────────────────────────────────────────────────

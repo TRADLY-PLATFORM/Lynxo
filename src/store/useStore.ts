@@ -27,6 +27,7 @@ import {
 	getTradlyOrders,
 	getLynxoOrderTracking,
 	getAddresses,
+	buildPaymentRedirectUrl,
 } from "../lib/tradlyApi";
 import type {
 	GetListingsParams,
@@ -147,6 +148,7 @@ interface PendingCheckoutData {
 	name: string;
 	email: string;
 	paymentMethodId: number;
+	paymentMethodChannel?: string; // Payment method channel (e.g., "web")
 	coordinates?: {
 		latitude: number;
 		longitude: number;
@@ -224,7 +226,10 @@ interface AppState {
 	ordersHasMore: boolean;
 	currentOrderId: string | null;
 	setCurrentOrderId: (orderId: string) => void;
-	placeOrderAsync: (input: PendingCheckoutData) => Promise<string>;
+	placeOrderAsync: (input: PendingCheckoutData) => Promise<{
+		orderId: string;
+		paymentRedirectUrl?: string;
+	}>;
 	refreshCurrentOrder: () => Promise<void>;
 	fetchOrderHistory: (reset?: boolean) => Promise<void>;
 
@@ -1120,18 +1125,45 @@ export const useStore = create<AppState>()(
 						},
 					};
 
-					set((s) => ({
-						orders: upsertOrders(s.orders, [
-							localOrder,
-						]),
-						currentOrderId: localOrder.id,
-						cart: [], // Clear cart after successful checkout
-						tradlyCart: null, // Also clear Tradly cart state
-						ordersError: null,
-					}));
+					// Check if payment method requires external redirect (web channel)
+					let paymentRedirectUrl: string | undefined;
+					if (paymentMethod.channel === "web") {
+						paymentRedirectUrl = buildPaymentRedirectUrl(
+							orderReference,
+							state.tradlyUser.authKey,
+						);
+						console.log("External payment redirect required:", paymentRedirectUrl);
+					}
+
+					// Only clear cart if NO payment redirect is needed
+					// For payment redirects, cart is cleared after successful payment
+					if (!paymentRedirectUrl) {
+						set((s) => ({
+							orders: upsertOrders(s.orders, [
+								localOrder,
+							]),
+							currentOrderId: localOrder.id,
+							cart: [], // Clear cart after successful checkout
+							tradlyCart: null, // Also clear Tradly cart state
+							ordersError: null,
+						}));
+					} else {
+						// For payment redirect, just update orders but keep cart
+						set((s) => ({
+							orders: upsertOrders(s.orders, [
+								localOrder,
+							]),
+							currentOrderId: localOrder.id,
+							ordersError: null,
+						}));
+					}
 
 					console.log("Order created:", localOrder);
-					return localOrder.id;
+
+					return {
+						orderId: localOrder.id,
+						paymentRedirectUrl,
+					};
 				} catch (err) {
 					if (
 						err instanceof TradlyApiError &&
