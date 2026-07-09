@@ -500,16 +500,24 @@ export const useStore = create<AppState>()(
 			fetchCategories: async () => {
 				if (!isTradlyConfigured()) {
 					set({
-						categoriesError: "Tradly API not configured.",
+						categoriesError:
+							"Tradly API not configured.",
 						categoriesLoading: false,
 					});
 					return;
 				}
 
-				set({ categoriesLoading: true, categoriesError: null });
+				set({
+					categoriesLoading: true,
+					categoriesError: null,
+				});
 				try {
-					const tradlyCategories = await getCategories();
-					const localCategories = adaptTradlyCategoriesToLocal(tradlyCategories);
+					const tradlyCategories =
+						await getCategories();
+					const localCategories =
+						adaptTradlyCategoriesToLocal(
+							tradlyCategories,
+						);
 
 					// Seed the category map for product filtering
 					seedCategoryMap(tradlyCategories);
@@ -569,7 +577,9 @@ export const useStore = create<AppState>()(
 
 				// Skip Tradly API call if not logged in - items stay in local state only
 				if (!get().tradlyUser) {
-					console.log("User not logged in - item stored in local cart only");
+					console.log(
+						"User not logged in - item stored in local cart only",
+					);
 					return;
 				}
 
@@ -770,7 +780,9 @@ export const useStore = create<AppState>()(
 
 				// Skip Tradly API call if not logged in - items stay in local state only
 				if (!get().tradlyUser) {
-					console.log("User not logged in - quantity updated in local cart only");
+					console.log(
+						"User not logged in - quantity updated in local cart only",
+					);
 					return;
 				}
 
@@ -995,23 +1007,31 @@ export const useStore = create<AppState>()(
 					// Use pre-created address ID if available (from OTP flow)
 					if (input.addressId) {
 						// Fetch the address to get full details
-						const existingAddresses = await getAddresses(
-							state.tradlyUser.authKey,
-							"shipping_address",
-						);
+						const existingAddresses =
+							await getAddresses(
+								state.tradlyUser
+									.authKey,
+								"shipping_address",
+							);
 						tradlyAddr = existingAddresses.find(
-							(addr) => addr.id === input.addressId
+							(addr) =>
+								addr.id ===
+								input.addressId,
 						);
 
 						if (!tradlyAddr) {
-							throw new Error("Pre-created address not found. Please try again.");
+							throw new Error(
+								"Pre-created address not found. Please try again.",
+							);
 						}
 					} else {
 						// Check if address already exists before creating new one
-						const existingAddresses = await getAddresses(
-							state.tradlyUser.authKey,
-							"shipping_address",
-						);
+						const existingAddresses =
+							await getAddresses(
+								state.tradlyUser
+									.authKey,
+								"shipping_address",
+							);
 
 						const newAddressPayload =
 							buildAddressPayload(
@@ -1034,7 +1054,8 @@ export const useStore = create<AppState>()(
 							existingAddress ||
 							(await createAddress(
 								newAddressPayload,
-								state.tradlyUser.authKey,
+								state.tradlyUser
+									.authKey,
 							));
 					}
 
@@ -1128,20 +1149,26 @@ export const useStore = create<AppState>()(
 					// Check if payment method requires external redirect (web channel)
 					let paymentRedirectUrl: string | undefined;
 					if (paymentMethod.channel === "web") {
-						paymentRedirectUrl = buildPaymentRedirectUrl(
-							orderReference,
-							state.tradlyUser.authKey,
+						paymentRedirectUrl =
+							buildPaymentRedirectUrl(
+								orderReference,
+								state.tradlyUser
+									.authKey,
+							);
+						console.log(
+							"External payment redirect required:",
+							paymentRedirectUrl,
 						);
-						console.log("External payment redirect required:", paymentRedirectUrl);
 					}
 
 					// Only clear cart if NO payment redirect is needed
 					// For payment redirects, cart is cleared after successful payment
 					if (!paymentRedirectUrl) {
 						set((s) => ({
-							orders: upsertOrders(s.orders, [
-								localOrder,
-							]),
+							orders: upsertOrders(
+								s.orders,
+								[localOrder],
+							),
 							currentOrderId: localOrder.id,
 							cart: [], // Clear cart after successful checkout
 							tradlyCart: null, // Also clear Tradly cart state
@@ -1150,15 +1177,14 @@ export const useStore = create<AppState>()(
 					} else {
 						// For payment redirect, just update orders but keep cart
 						set((s) => ({
-							orders: upsertOrders(s.orders, [
-								localOrder,
-							]),
+							orders: upsertOrders(
+								s.orders,
+								[localOrder],
+							),
 							currentOrderId: localOrder.id,
 							ordersError: null,
 						}));
 					}
-
-					console.log("Order created:", localOrder);
 
 					return {
 						orderId: localOrder.id,
@@ -1495,34 +1521,68 @@ export const useStore = create<AppState>()(
 
 				// After successful login, sync cart with Tradly
 				try {
-					console.log("User logged in, syncing cart with Tradly...");
-					const cartData = await getTradlyCart(session.authKey);
+					console.log(
+						"User logged in, syncing cart with Tradly...",
+					);
+					const cartData = await getTradlyCart(
+						session.authKey,
+					);
 
-					if (cartData && cartData.cart && cartData.cart_details.length > 0) {
+					if (
+						cartData &&
+						cartData.cart &&
+						cartData.cart_details.length > 0
+					) {
 						// Tradly cart has items - replace local cart with Tradly data
-						console.log("Tradly cart has items - replacing local cart");
+						console.log(
+							"Tradly cart has items - replacing local cart",
+						);
 
 						// Create cart items from Tradly data
 						const syncedCart: CartItem[] = [];
 						for (const detail of cartData.cart_details) {
-							const listingId = String(detail.listing.id);
+							const listingId = String(
+								detail.listing.id,
+							);
 
 							// Get image from listing
-							const listingImage = Array.isArray(detail.listing.images) && detail.listing.images.length > 0
-								? detail.listing.images[0]
-								: "";
+							const listingImage =
+								Array.isArray(
+									detail.listing
+										.images,
+								) &&
+								detail.listing.images
+									.length > 0
+									? detail.listing
+											.images[0]
+									: "";
 
 							// Get price
-							const price = detail.listing.offer_price?.amount ?? detail.listing.list_price.amount;
+							const price =
+								detail.listing
+									.offer_price
+									?.amount ??
+								detail.listing
+									.list_price
+									.amount;
 
 							syncedCart.push({
 								product: {
 									id: listingId,
-									name: detail.listing.title,
-									emoji: listingImage ? "" : "📦",
+									name: detail
+										.listing
+										.title,
+									emoji: listingImage
+										? ""
+										: "📦",
 									image: listingImage,
 									category: "",
-									rating: detail.listing.rating_data?.rating_average ?? 0,
+									rating:
+										detail
+											.listing
+											.rating_data
+											?.rating_average ??
+										0,
 									description: "",
 									basePrice: price,
 									unit: "item",
@@ -1535,39 +1595,61 @@ export const useStore = create<AppState>()(
 									label: "Standard",
 									price: price,
 									unit: "unit",
-									inStock: detail.listing.stock > 0,
+									inStock:
+										detail
+											.listing
+											.stock >
+										0,
 								},
 								quantity: detail.quantity,
 							});
 						}
 
 						// Replace local cart with Tradly cart
-						set({ cart: syncedCart, tradlyCart: cartData });
+						set({
+							cart: syncedCart,
+							tradlyCart: cartData,
+						});
 					} else {
 						// Tradly cart is empty - sync all local items to Tradly
-						console.log("Tradly cart is empty - syncing local items to Tradly");
+						console.log(
+							"Tradly cart is empty - syncing local items to Tradly",
+						);
 
 						// Clear existing Tradly cart first
 						try {
-							await clearTradlyCart(session.authKey);
+							await clearTradlyCart(
+								session.authKey,
+							);
 						} catch {
 							// Cart might not exist yet, which is fine
-							console.log("No existing Tradly cart to clear");
+							console.log(
+								"No existing Tradly cart to clear",
+							);
 						}
 
 						// Add all local items to Tradly
 						for (const item of get().cart) {
-							const listingId = parseTradlyNumericId(
-								item.product.id,
-								"listing",
-							);
-
-							let variantId: number | null = null;
-							if (!item.variant.id.endsWith("-default")) {
-								variantId = parseTradlyNumericId(
-									item.variant.id,
-									"variant",
+							const listingId =
+								parseTradlyNumericId(
+									item.product.id,
+									"listing",
 								);
+
+							let variantId: number | null =
+								null;
+							if (
+								!item.variant.id.endsWith(
+									"-default",
+								)
+							) {
+								variantId =
+									parseTradlyNumericId(
+										item
+											.variant
+											.id,
+										"variant",
+									);
 							}
 
 							await addToTradlyCart(
@@ -1579,12 +1661,18 @@ export const useStore = create<AppState>()(
 						}
 
 						// Fetch updated Tradly cart
-						const updatedCartData = await getTradlyCart(session.authKey);
+						const updatedCartData =
+							await getTradlyCart(
+								session.authKey,
+							);
 						set({ tradlyCart: updatedCartData });
 					}
 				} catch (err) {
 					// Log error but don't block login - cart sync can happen later
-					console.error("Failed to sync cart after login:", err);
+					console.error(
+						"Failed to sync cart after login:",
+						err,
+					);
 				}
 			},
 
@@ -1972,5 +2060,4 @@ export const useStore = create<AppState>()(
 		},
 	),
 );
-
 
