@@ -6,7 +6,6 @@ import { CartErrorModal } from "./components/CartErrorModal";
 import { HomePage } from "./pages/Home";
 import { CartPage } from "./pages/Cart";
 // import { CheckoutPage } from './pages/Checkout'; // Redirect version
-import { CheckoutPagePanel } from "./pages/CheckoutPanelVersion"; // Panel version
 import { CheckoutSuccessPage } from "./pages/CheckoutSuccess";
 import { TrackingPage } from "./pages/Tracking";
 import { ProfilePage } from "./pages/Profile";
