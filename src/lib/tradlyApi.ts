@@ -115,17 +115,51 @@ export interface TradlyUser {
 	};
 }
 
+export interface TradlyCountry {
+	id: number;
+	country_id: number;
+	name: string;
+	flag_url: string;
+	dial_code: string;
+	mobile_number_regex: string;
+	mobile_number_legth: number;
+	default: boolean;
+	order_by: number;
+	active: boolean;
+	time_zone: string;
+	currency_code: string;
+	currency_en: string;
+	locale: string;
+	currency_locale: string;
+	code2: string;
+	code3: string;
+}
+
+export interface TradlyState {
+	id: number;
+	name: string;
+	code: string;
+}
+
 export interface TradlyAddress {
 	id: number;
 	name: string;
 	formatted_address?: string;
 	address_line_1?: string;
 	address_line_2?: string;
+	city?: string;
 	state?: string;
+	state_code?: string;
 	post_code?: string | number;
 	country?: string;
+	country_code?: string;
 	phone_number?: string;
 	type: number | string;
+	current_address?: boolean;
+	coordinates?: {
+		latitude: number;
+		longitude: number;
+	};
 }
 
 export interface TradlyShipment {
@@ -447,9 +481,12 @@ export interface CreateAddressData {
 	address_line_1: string;
 	address_line_2?: string;
 	landmark?: string;
+	city?: string;
 	state: string;
+	state_code?: string;
 	post_code: string;
 	country: string;
+	country_code?: string;
 	type: "shipping_address";
 	coordinates?: {
 		latitude: number;
@@ -483,6 +520,20 @@ export async function getAddresses(
 		authKey,
 	);
 	return res.data.addresses ?? [];
+}
+
+export async function getCountries(): Promise<TradlyCountry[]> {
+	const res = await request<{ data: { countries: TradlyCountry[] } }>(
+		"/v1/tenants/countries",
+	);
+	return res.data.countries ?? [];
+}
+
+export async function getStates(countryId: number): Promise<TradlyState[]> {
+	const res = await request<{ data: { states: TradlyState[] } }>(
+		`/v1/states?country_id=${countryId}`,
+	);
+	return res.data.states ?? [];
 }
 
 // ─── Cart ─────────────────────────────────────────────────────────────────────
