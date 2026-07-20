@@ -149,6 +149,7 @@ interface PendingCheckoutData {
 	email: string;
 	paymentMethodId: number;
 	paymentMethodChannel?: string; // Payment method channel (e.g., "web")
+	shippingMethodId?: number;
 	coordinates?: {
 		latitude: number;
 		longitude: number;
@@ -202,6 +203,20 @@ interface AppState {
 	categoriesError: string | null;
 	fetchCategories: () => Promise<void>;
 
+	// Addresses from API
+	addresses: import("../lib/tradlyApi").TradlyAddress[];
+	addressesLoading: boolean;
+	addressesError: string | null;
+	selectedAddress: import("../lib/tradlyApi").TradlyAddress | null;
+	setSelectedAddress: (address: import("../lib/tradlyApi").TradlyAddress | null) => void;
+	fetchAddresses: () => Promise<void>;
+	createNewAddress: (data: import("../components/AddressForm").AddressFormData) => Promise<void>;
+	updateAddress: (id: number, data: import("../components/AddressForm").AddressFormData) => Promise<void>;
+	showAddressForm: boolean;
+	setShowAddressForm: (show: boolean) => void;
+	editingAddress: import("../lib/tradlyApi").TradlyAddress | null;
+	setEditingAddress: (address: import("../lib/tradlyApi").TradlyAddress | null) => void;
+
 	cart: CartItem[];
 	addToCart: (product: Product, variant: Variant) => void;
 	removeFromCart: (productId: string, variantId: string) => Promise<void>;
@@ -237,6 +252,11 @@ interface AppState {
 	paymentMethodsLoading: boolean;
 	paymentMethodsError: string | null;
 	fetchPaymentMethods: () => Promise<void>;
+
+	shippingMethods: import("../lib/tradlyApi").TradlyShippingMethod[];
+	shippingMethodsLoading: boolean;
+	shippingMethodsError: string | null;
+	fetchShippingMethods: () => Promise<void>;
 
 	tradlyUser: TradlyUserSession | null;
 	verifySession: VerifySession | null;
@@ -497,6 +517,188 @@ export const useStore = create<AppState>()(
 			categories: [{ id: "all", label: "All", emoji: "🛍️" }],
 			categoriesLoading: false,
 			categoriesError: null,
+
+			// Addresses state
+			addresses: [],
+			addressesLoading: false,
+			addressesError: null,
+			selectedAddress: null,
+			setSelectedAddress: (address) => set({ selectedAddress: address }),
+			showAddressForm: false,
+			setShowAddressForm: (show) => set({ showAddressForm: show }),
+			editingAddress: null,
+			setEditingAddress: (address) => set({ editingAddress: address }),
+
+			fetchAddresses: async () => {
+				if (!isTradlyConfigured()) {
+					set({
+						addressesError: "Tradly API not configured.",
+						addressesLoading: false,
+					});
+					return;
+				}
+
+				const tradlyUser = get().tradlyUser;
+				if (!tradlyUser) {
+					set({
+						addressesError: "Please login to view addresses.",
+						addressesLoading: false,
+					});
+					return;
+				}
+
+				set({ addressesLoading: true, addressesError: null });
+
+				try {
+					const fetchedAddresses = await getAddresses(tradlyUser.authKey, "shipping_address");
+					set({
+						addresses: fetchedAddresses,
+						addressesLoading: false,
+						addressesError: null,
+					});
+
+					// Auto-select first address if no address is selected
+					if (fetchedAddresses.length > 0 && !get().selectedAddress) {
+						set({ selectedAddress: fetchedAddresses[0] });
+					}
+				} catch (err) {
+					if (err instanceof TradlyApiError && err.status === 401) {
+						clearAuthSessionStorage();
+						set({
+							tradlyUser: null,
+							addressesLoading: false,
+							addressesError: "Session expired. Please login again.",
+						});
+						return;
+					}
+					const message = err instanceof Error ? err.message : "Failed to load addresses.";
+					set({
+						addressesLoading: false,
+						addressesError: message,
+					});
+				}
+			},
+
+			createNewAddress: async (data) => {
+				const tradlyUser = get().tradlyUser;
+				if (!tradlyUser) {
+					throw new Error("Please login to add an address.");
+				}
+
+				set({ addressesLoading: true, addressesError: null });
+
+				try {
+					// Filter out empty fields before sending to API
+					const addressData: import("../lib/tradlyApi").CreateAddressData = {
+						name: data.name,
+						phone_number: data.phone_number,
+						address_line_1: data.address_line_1,
+						// Only include address_line_2 if it has a value
+						...(data.address_line_2 && { address_line_2: data.address_line_2 }),
+						// Only include landmark if it has a value
+						...(data.landmark && { landmark: data.landmark }),
+						// Only include city if it has a value
+						...(data.city && { city: data.city }),
+						state: data.state,
+						state_code: data.state_code,
+						post_code: data.post_code,
+						country: data.country,
+						country_code: data.country_code,
+						type: "shipping_address",
+						// Only include coordinates if they exist
+						...(data.coordinates && { coordinates: data.coordinates }),
+					};
+
+					console.log("Creating address with data:", addressData);
+					const newAddress = await createAddress(addressData, tradlyUser.authKey);
+					console.log("Created address:", newAddress);
+
+					// Instantly fetch updated address list to show the newly saved address
+					const updatedAddresses = await getAddresses(tradlyUser.authKey, "shipping_address");
+					console.log("Fetched addresses after creation:", updatedAddresses);
+
+					// Find and auto-select the newly created address
+					const createdAddress = updatedAddresses.find(addr => addr.id === newAddress.id) || newAddress;
+					console.log("Selected created address:", createdAddress);
+
+					// Update state with fresh address list
+					set({
+						addresses: updatedAddresses,
+						selectedAddress: createdAddress, // Auto-select new address
+						addressesLoading: false,
+						showAddressForm: false,
+						editingAddress: null,
+					});
+				} catch (err) {
+					console.error("Failed to create address:", err);
+					set({
+						addressesLoading: false,
+						addressesError: err instanceof Error ? err.message : "Failed to create address.",
+					});
+					throw err;
+				}
+			},
+
+			updateAddress: async (id, data) => {
+				const tradlyUser = get().tradlyUser;
+				if (!tradlyUser) {
+					throw new Error("Please login to update an address.");
+				}
+
+				set({ addressesLoading: true, addressesError: null });
+
+				try {
+					// Filter out empty fields before sending to API
+					const addressData: import("../lib/tradlyApi").CreateAddressData = {
+						name: data.name,
+						phone_number: data.phone_number,
+						address_line_1: data.address_line_1,
+						// Only include address_line_2 if it has a value
+						...(data.address_line_2 && { address_line_2: data.address_line_2 }),
+						// Only include landmark if it has a value
+						...(data.landmark && { landmark: data.landmark }),
+						// Only include city if it has a value
+						...(data.city && { city: data.city }),
+						state: data.state,
+						state_code: data.state_code,
+						post_code: data.post_code,
+						country: data.country,
+						country_code: data.country_code,
+						type: "shipping_address",
+						// Only include coordinates if they exist
+						...(data.coordinates && { coordinates: data.coordinates }),
+					};
+
+					console.log("Updating address with data:", addressData);
+					const updatedAddress = await createAddress(addressData, tradlyUser.authKey);
+					console.log("Updated address response:", updatedAddress);
+
+					// Instantly fetch updated address list to show the updated address
+					const updatedAddresses = await getAddresses(tradlyUser.authKey, "shipping_address");
+					console.log("Fetched addresses after update:", updatedAddresses);
+
+					// Find and auto-select the updated address
+					const editedAddress = updatedAddresses.find(addr => addr.id === id) || updatedAddress;
+					console.log("Selected edited address:", editedAddress);
+
+					// Update state with fresh address list
+					set({
+						addresses: updatedAddresses,
+						selectedAddress: editedAddress, // Keep the updated address selected
+						addressesLoading: false,
+						showAddressForm: false,
+						editingAddress: null,
+					});
+				} catch (err) {
+					console.error("Failed to update address:", err);
+					set({
+						addressesLoading: false,
+						addressesError: err instanceof Error ? err.message : "Failed to update address.",
+					});
+					throw err;
+				}
+			},
+
 			fetchCategories: async () => {
 				if (!isTradlyConfigured()) {
 					set({
@@ -1088,15 +1290,31 @@ export const useStore = create<AppState>()(
 							"No active payment method found.",
 						);
 
-					const shippingMethod =
-						shippingMethods.find(
+					// Use selected shipping method or fallback to default
+					let shippingMethod;
+					if (input.shippingMethodId) {
+						const selectedShipping = shippingMethods.find(
 							(method) =>
-								method.default &&
+								method.id ===
+									input.shippingMethodId &&
 								method.active,
-						) ??
-						shippingMethods.find(
-							(method) => method.active,
 						);
+						shippingMethod = selectedShipping;
+					}
+
+					// Fallback to default shipping method if none selected or selected not found
+					if (!shippingMethod) {
+						shippingMethod =
+							shippingMethods.find(
+								(method) =>
+									method.default &&
+									method.active,
+							) ??
+							shippingMethods.find(
+								(method) => method.active,
+							);
+					}
+
 					if (!shippingMethod)
 						throw new Error(
 							"No active shipping method found.",
@@ -1395,6 +1613,46 @@ export const useStore = create<AppState>()(
 						paymentMethodsLoading: false,
 						paymentMethodsError: message,
 						paymentMethods: [],
+					});
+				}
+			},
+
+			shippingMethods: [],
+			shippingMethodsLoading: false,
+			shippingMethodsError: null,
+			fetchShippingMethods: async () => {
+				if (!isTradlyConfigured()) {
+					set({
+						shippingMethodsError:
+							"Tradly API not configured.",
+						shippingMethods: [],
+					});
+					return;
+				}
+
+				set({
+					shippingMethodsLoading: true,
+					shippingMethodsError: null,
+				});
+				try {
+					const methods = await getShippingMethods();
+					const active = methods.filter(
+						(method) => method.active,
+					);
+					set({
+						shippingMethods: active,
+						shippingMethodsLoading: false,
+						shippingMethodsError: null,
+					});
+				} catch (err) {
+					const message =
+						err instanceof Error
+							? err.message
+							: "Failed to load shipping methods.";
+					set({
+						shippingMethodsLoading: false,
+						shippingMethodsError: message,
+						shippingMethods: [],
 					});
 				}
 			},

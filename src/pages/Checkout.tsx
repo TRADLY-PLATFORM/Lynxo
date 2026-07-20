@@ -2,7 +2,6 @@ import { useEffect, useState, useMemo } from "react";
 import { MapPin, Clock, ChevronRight, User, Mail } from "lucide-react";
 import { useStore } from "../store/useStore";
 import {
-	getAddresses,
 	isTradlyConfigured,
 	TradlyApiError,
 	createAddress,
@@ -10,6 +9,8 @@ import {
 	addToTradlyCart,
 } from "../lib/tradlyApi";
 import { formatMoney } from "../lib/currency";
+import { AddressForm, type AddressFormData } from "../components/AddressForm";
+import { AddressSelector } from "../components/AddressSelector";
 
 const DELIVERY_SLOTS = [
 	{ id: "s1", label: "ASAP", sublabel: "30–45 mins", icon: "⚡" },
@@ -42,6 +43,22 @@ export function CheckoutPage() {
 		paymentMethodsLoading,
 		paymentMethodsError,
 		fetchPaymentMethods,
+		shippingMethods,
+		shippingMethodsLoading,
+		shippingMethodsError,
+		fetchShippingMethods,
+		addresses,
+		addressesLoading,
+		addressesError,
+		selectedAddress,
+		setSelectedAddress,
+		fetchAddresses,
+		createNewAddress,
+		updateAddress,
+		showAddressForm,
+		setShowAddressForm,
+		editingAddress,
+		setEditingAddress,
 	} = useStore();
 
 	const [name, setName] = useState("");
@@ -51,7 +68,10 @@ export function CheckoutPage() {
 	const [paymentMethodId, setPaymentMethodId] = useState<number | null>(
 		null,
 	);
-	const [coordinates, setCoordinates] = useState<{
+	const [shippingMethodId, setShippingMethodId] = useState<number | null>(
+		null,
+	);
+	const [coordinates] = useState<{
 		latitude: number;
 		longitude: number;
 	} | null>(null);
@@ -59,9 +79,34 @@ export function CheckoutPage() {
 	const [error, setError] = useState("");
 	const [otpCode, setOtpCode] = useState("");
 	const [otpError, setOtpError] = useState("");
-	const [geoLoading, setGeoLoading] = useState(false);
-	const [prefilledAddress, setPrefilledAddress] = useState(false);
 	const [isRedirecting, setIsRedirecting] = useState(false);
+
+	// Address handlers
+	const handleAddressSubmit = async (data: AddressFormData) => {
+		try {
+			if (editingAddress) {
+				await updateAddress(editingAddress.id, data);
+			} else {
+				await createNewAddress(data);
+			}
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "Failed to save address");
+		}
+	};
+
+	const handleAddAddress = () => {
+		setEditingAddress(null);
+		setShowAddressForm(true);
+	};
+
+	const handleEditAddress = (address: import("../lib/tradlyApi").TradlyAddress) => {
+		setEditingAddress(address);
+		setShowAddressForm(true);
+	};
+
+	const handleSelectAddress = (address: import("../lib/tradlyApi").TradlyAddress) => {
+		setSelectedAddress(address);
+	};
 
 	// Use Tradly cart totals if available, otherwise fall back to local calculation
 	const cartData = useMemo(() => {
@@ -91,8 +136,9 @@ export function CheckoutPage() {
 	useEffect(() => {
 		if (tradlyEnabled) {
 			fetchPaymentMethods();
+			fetchShippingMethods();
 		}
-	}, [tradlyEnabled, fetchPaymentMethods]);
+	}, [tradlyEnabled, fetchPaymentMethods, fetchShippingMethods]);
 
 	useEffect(() => {
 		if (paymentMethodId !== null) return;
@@ -106,6 +152,17 @@ export function CheckoutPage() {
 	}, [paymentMethods, paymentMethodId]);
 
 	useEffect(() => {
+		if (shippingMethodId !== null) return;
+		const defaultMethod =
+			shippingMethods.find(
+				(method) => method.default && method.active,
+			) ?? shippingMethods.find((method) => method.active);
+		if (defaultMethod) {
+			setShippingMethodId(defaultMethod.id);
+		}
+	}, [shippingMethods, shippingMethodId]);
+
+	useEffect(() => {
 		if (!tradlyUser) return;
 		if (!name.trim() && tradlyUser.firstName) {
 			setName(tradlyUser.firstName);
@@ -115,46 +172,28 @@ export function CheckoutPage() {
 		}
 	}, [tradlyUser, name, email]);
 
+	// Fetch addresses when user is logged in
 	useEffect(() => {
-		if (!tradlyUser || prefilledAddress || address.trim()) return;
-		let cancelled = false;
-		const authKey = tradlyUser.authKey;
-
-		async function prefillAddress() {
-			try {
-				const addresses = await getAddresses(
-					authKey,
-					"shipping_address",
-				);
-				if (cancelled || addresses.length === 0) return;
-				const latest = addresses[0];
-				const formatted = [
-					latest.address_line_1,
-					latest.address_line_2,
-					latest.state,
-					latest.post_code
-						? String(latest.post_code)
-						: "",
-					latest.country,
-				]
-					.filter(Boolean)
-					.join(", ");
-
-				const fallback = latest.formatted_address ?? "";
-				const value = formatted || fallback;
-				if (value) {
-					setAddress(value);
-				}
-			} finally {
-				if (!cancelled) setPrefilledAddress(true);
-			}
+		if (tradlyUser && tradlyEnabled) {
+			fetchAddresses();
 		}
+	}, [tradlyUser, tradlyEnabled, fetchAddresses]);
 
-		void prefillAddress();
-		return () => {
-			cancelled = true;
-		};
-	}, [tradlyUser, prefilledAddress, address]);
+	// Update address from selected address
+	useEffect(() => {
+		if (selectedAddress) {
+			const formatted = [
+				selectedAddress.address_line_1,
+				selectedAddress.address_line_2,
+				selectedAddress.state,
+				selectedAddress.post_code ? String(selectedAddress.post_code) : "",
+				selectedAddress.country,
+			]
+				.filter(Boolean)
+				.join(", ");
+			setAddress(formatted || selectedAddress.formatted_address || "");
+		}
+	}, [selectedAddress]);
 
 	if (cart.length === 0 && !isRedirecting) {
 		return (
@@ -190,46 +229,6 @@ export function CheckoutPage() {
 			</div>
 		);
 	}
-
-	const handleUseCurrentLocation = () => {
-		if (!navigator.geolocation) {
-			setError(
-				"Geolocation is not supported on this device/browser.",
-			);
-			return;
-		}
-
-		setGeoLoading(true);
-		setError("");
-
-		navigator.geolocation.getCurrentPosition(
-			(position) => {
-				const lat = Number(
-					position.coords.latitude.toFixed(6),
-				);
-				const lng = Number(
-					position.coords.longitude.toFixed(6),
-				);
-				const locationLabel = `Lat ${lat}, Lng ${lng}`;
-
-				setCoordinates({ latitude: lat, longitude: lng });
-				setAddress(locationLabel);
-				setGeoLoading(false);
-			},
-			(geoError) => {
-				setGeoLoading(false);
-				setError(
-					geoError.message ||
-						"Unable to get current location.",
-				);
-			},
-			{
-				enableHighAccuracy: true,
-				timeout: 12000,
-				maximumAge: 300000,
-			},
-		);
-	};
 
 	const handleVerifyOtp = async () => {
 		const code = parseInt(otpCode, 10);
@@ -387,6 +386,10 @@ export function CheckoutPage() {
 			setError("Please select a payment method");
 			return;
 		}
+		if (shippingMethodId === null) {
+			setError("Please select a shipping method");
+			return;
+		}
 
 		setError("");
 		setLoading(true);
@@ -396,6 +399,14 @@ export function CheckoutPage() {
 			(pm) => pm.id === paymentMethodId,
 		);
 
+		// Get coordinates from selected address if available
+		const addressCoordinates = selectedAddress?.coordinates
+			? {
+				latitude: selectedAddress.coordinates.latitude,
+				longitude: selectedAddress.coordinates.longitude,
+			}
+			: coordinates;
+
 		const checkoutPayload = {
 			address,
 			slot: selectedSlot.label,
@@ -403,7 +414,9 @@ export function CheckoutPage() {
 			email,
 			paymentMethodId,
 			paymentMethodChannel: selectedPaymentMethod?.channel,
-			coordinates,
+			shippingMethodId,
+			coordinates: addressCoordinates,
+			addressId: selectedAddress?.id,
 		};
 
 		try {
@@ -667,33 +680,36 @@ export function CheckoutPage() {
 						}
 						title="Delivery Address"
 					>
-						<textarea
-							rows={3}
-							placeholder="Enter your full delivery address…"
-							value={address}
-							onChange={(e) => {
-								setAddress(
-									e.target.value,
-								);
-								setError("");
-							}}
-							className={`w-full px-4 py-3 bg-slate-50 rounded-2xl text-sm text-slate-800 outline-none resize-none focus:ring-2 ${
-								error && !address.trim()
-									? "ring-2 ring-red-300"
-									: "focus:ring-primary-300"
-							}`}
-						/>
-						<button
-							onClick={
-								handleUseCurrentLocation
-							}
-							className="flex items-center gap-2 text-primary-600 text-sm font-medium mt-2"
-						>
-							<MapPin size={14} />
-							{geoLoading
-								? "Detecting location…"
-								: "Use current location"}
-						</button>
+						{tradlyUser ? (
+							<AddressSelector
+								addresses={addresses}
+								selectedAddress={selectedAddress}
+								onSelectAddress={handleSelectAddress}
+								onAddAddress={handleAddAddress}
+								onEditAddress={handleEditAddress}
+								isLoading={addressesLoading}
+							/>
+						) : (
+							<div className="space-y-3">
+								<textarea
+									rows={3}
+									placeholder="Enter your full delivery address…"
+									value={address}
+									onChange={(e) => {
+										setAddress(e.target.value);
+										setError("");
+									}}
+									className={`w-full px-4 py-3 bg-slate-50 rounded-2xl text-sm text-slate-800 outline-none resize-none focus:ring-2 ${
+										error && !address.trim()
+											? "ring-2 ring-red-300"
+											: "focus:ring-primary-300"
+									}`}
+								/>
+								{addressesError && (
+									<p className="text-red-500 text-xs">{addressesError}</p>
+								)}
+							</div>
+						)}
 					</Section>
 
 					<Section
@@ -739,6 +755,88 @@ export function CheckoutPage() {
 											s.sublabel
 										}
 									</span>
+								</button>
+							))}
+						</div>
+					</Section>
+
+					<Section
+						icon={
+							<span className="text-lg">
+								🚚
+							</span>
+						}
+						title="Shipping Method"
+					>
+						{shippingMethodsLoading && (
+							<p className="text-sm text-slate-500">
+								Loading shipping methods…
+							</p>
+						)}
+
+						{!shippingMethodsLoading &&
+							shippingMethods.length ===
+								0 && (
+								<p className="text-sm text-red-500">
+									{shippingMethodsError ||
+										"No active shipping method found for this tenant."}
+								</p>
+							)}
+
+						<div className="space-y-2">
+							{shippingMethods.map((sm) => (
+								<button
+									key={sm.id}
+									onClick={() => {
+										setShippingMethodId(
+											sm.id,
+										);
+										setError(
+											"",
+										);
+									}}
+									className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl border-2 transition-all ${
+										shippingMethodId ===
+										sm.id
+											? "border-primary-500 bg-primary-50"
+											: "border-slate-200 bg-white"
+									}`}
+								>
+									<div
+										className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+											shippingMethodId ===
+											sm.id
+												? "border-primary-500 bg-primary-500"
+												: "border-slate-300"
+										}`}
+									>
+										{shippingMethodId ===
+											sm.id && (
+											<div className="w-2 h-2 rounded-full bg-white" />
+										)}
+									</div>
+									<span className="text-lg">
+										🚚
+									</span>
+									<span
+										className={`font-medium text-sm ${
+											shippingMethodId ===
+											sm.id
+												? "text-primary-700"
+												: "text-slate-700"
+										}`}
+									>
+										{sm.name}
+									</span>
+									{shippingMethodId ===
+										sm.id && (
+										<ChevronRight
+											size={
+												16
+											}
+											className="ml-auto text-primary-400"
+										/>
+									)}
 								</button>
 							))}
 						</div>
@@ -981,6 +1079,19 @@ export function CheckoutPage() {
 						: `Place Order · ${formatMoney(cartData.grandTotal)}`}
 				</button>
 			</div>
+
+			{/* Address Form Modal */}
+			{showAddressForm && (
+				<AddressForm
+					onSubmit={handleAddressSubmit}
+					onCancel={() => {
+						setShowAddressForm(false);
+						setEditingAddress(null);
+					}}
+					initialData={editingAddress || undefined}
+					isLoading={addressesLoading}
+				/>
+			)}
 		</div>
 	);
 }
